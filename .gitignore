@@ -34,6 +34,10 @@ yarn-error.*
 .env
 .env*.local
 
+# Ruby / CocoaPods (local dev)
+/vendor/bundle
+/.bundle
+
 # typescript
 *.tsbuildinfo
 

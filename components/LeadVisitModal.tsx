@@ -77,7 +77,6 @@ export function LeadVisitModal({
       additional_works: null,
       additional_materials: null,
       deleted_at: null,
-      job_notification_ids: null,
       quote_id: null,
       property_id: null,
     });

@@ -1,9 +1,12 @@
 import { generateJobReference } from '@/lib/references';
 import { nextPipelineStatus, pipelineStatusIndex } from '@/lib/jobPipeline';
 import { supabase } from '@/lib/supabase';
-import type { Job, JobInsert, JobPipelineStatus, JobStatus, JobUpdate } from '@/types/database';
+import type { Job, JobCalendarEventIds, JobInsert, JobNotificationIds, JobPipelineStatus, JobStatus, JobUpdate } from '@/types/database';
 
 export { generateJobReference } from '@/lib/references';
+
+export const EMPTY_JOB_NOTIFICATION_IDS: JobNotificationIds = {};
+export const EMPTY_CALENDAR_EVENT_IDS: JobCalendarEventIds = {};
 
 export async function fetchJobs(userId: string): Promise<Job[]> {
   const { data, error } = await supabase
@@ -81,9 +84,15 @@ export async function fetchJobForQuote(userId: string, quoteId: string): Promise
 }
 
 export async function createJob(userId: string, payload: JobInsert): Promise<Job> {
+  const { job_notification_ids, calendar_event_ids, ...rest } = payload;
   const { data, error } = await supabase
     .from('jobs')
-    .insert({ ...payload, user_id: userId })
+    .insert({
+      ...rest,
+      user_id: userId,
+      job_notification_ids: job_notification_ids ?? EMPTY_JOB_NOTIFICATION_IDS,
+      calendar_event_ids: calendar_event_ids ?? EMPTY_CALENDAR_EVENT_IDS,
+    })
     .select('*')
     .single();
 
@@ -92,9 +101,16 @@ export async function createJob(userId: string, payload: JobInsert): Promise<Job
 }
 
 export async function updateJob(userId: string, jobId: string, payload: JobUpdate): Promise<Job> {
+  const normalized: JobUpdate = { ...payload };
+  if ('job_notification_ids' in normalized && normalized.job_notification_ids == null) {
+    normalized.job_notification_ids = EMPTY_JOB_NOTIFICATION_IDS;
+  }
+  if ('calendar_event_ids' in normalized && normalized.calendar_event_ids == null) {
+    normalized.calendar_event_ids = EMPTY_CALENDAR_EVENT_IDS;
+  }
   const { data, error } = await supabase
     .from('jobs')
-    .update(payload)
+    .update(normalized)
     .eq('user_id', userId)
     .eq('id', jobId)
     .select('*')
@@ -239,7 +255,6 @@ export async function duplicateJob(userId: string, job: Job): Promise<Job> {
     additional_works: null,
     additional_materials: null,
     deleted_at: null,
-    job_notification_ids: null,
     quote_id: null,
     property_id: job.property_id,
   });

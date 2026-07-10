@@ -24,6 +24,18 @@ export async function fetchPaymentsForCustomer(userId: string, customerId: strin
   return data ?? [];
 }
 
+export async function fetchPaymentsForInvoice(userId: string, invoiceId: string): Promise<Payment[]> {
+  const { data, error } = await supabase
+    .from('payments')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('invoice_id', invoiceId)
+    .order('paid_at', { ascending: false });
+
+  if (error) throw error;
+  return data ?? [];
+}
+
 export async function createPayment(userId: string, payload: PaymentInsert): Promise<Payment> {
   const { data, error } = await supabase
     .from('payments')

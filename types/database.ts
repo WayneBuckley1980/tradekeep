@@ -43,6 +43,11 @@ export type JobNotificationIds = {
   week_before?: string;
   day_before?: string;
 };
+
+export type JobCalendarEventIds = {
+  start?: string;
+  visit?: string;
+};
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected' | 'expired';
 export type QuoteDurationUnit = 'mins' | 'days' | 'weeks' | 'months';
 export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'overdue' | 'cancelled';
@@ -183,6 +188,7 @@ export type Job = {
   additional_materials: string | null;
   deleted_at: string | null;
   job_notification_ids: JobNotificationIds | null;
+  calendar_event_ids: JobCalendarEventIds | null;
   quote_id: string | null;
   property_id: string | null;
   created_at: string;

@@ -21,6 +21,7 @@ import { fetchCustomers } from '@/lib/customers';
 import { deleteInvoice, effectiveInvoiceStatus, fetchInvoices } from '@/lib/invoices';
 import { fetchMoneyStats, formatMoney } from '@/lib/money';
 import { fetchPayments } from '@/lib/payments';
+import { removeRecordedPayment } from '@/lib/jobWorkflow';
 import { deleteQuote, fetchQuotes } from '@/lib/quotes';
 import type { Customer, Invoice, Payment, Quote } from '@/types/database';
 
@@ -67,13 +68,21 @@ export default function MoneyScreen() {
   const removeQuote = async (quoteId: string) => {
     if (!user?.id) return;
     await deleteQuote(user.id, quoteId);
-    setQuotes(await fetchQuotes(user.id));
+    await load();
   };
 
   const removeInvoice = async (invoiceId: string) => {
     if (!user?.id) return;
     await deleteInvoice(user.id, invoiceId);
-    setInvoices(await fetchInvoices(user.id));
+    await load();
+  };
+
+  const removePayment = async (paymentId: string) => {
+    if (!user?.id) return;
+    const payment = payments.find((p) => p.id === paymentId);
+    if (!payment) return;
+    await removeRecordedPayment(user.id, payment);
+    await load();
   };
 
   if (loading) {
@@ -180,11 +189,18 @@ export default function MoneyScreen() {
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
           renderItem={({ item }) => (
-            <Card style={styles.row}>
-              <Text style={styles.rowTitle}>{formatMoney(Number(item.amount))}</Text>
-              <Text style={styles.rowSub}>{customerMap.get(item.customer_id)}</Text>
-              <Text style={styles.rowSub}>{new Date(item.paid_at).toLocaleDateString('en-GB')}</Text>
-            </Card>
+            <SwipeToDelete
+              deleteLabel="Delete"
+              confirmTitle="Delete payment"
+              confirmMessage="This removes the payment and updates the linked invoice if needed."
+              onDelete={() => removePayment(item.id)}
+            >
+              <Card style={styles.row}>
+                <Text style={styles.rowTitle}>{formatMoney(Number(item.amount))}</Text>
+                <Text style={styles.rowSub}>{customerMap.get(item.customer_id)}</Text>
+                <Text style={styles.rowSub}>{new Date(item.paid_at).toLocaleDateString('en-GB')}</Text>
+              </Card>
+            </SwipeToDelete>
           )}
           ListEmptyComponent={<EmptyState title="No payments" message="Record a payment against an invoice." />}
         />

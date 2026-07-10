@@ -47,7 +47,11 @@
   },
   "scripts": {
     "start": "expo start",
+    "dev": "expo start --clear",
     "ios": "expo run:ios",
+    "ios:device": "expo run:ios --device",
+    "ios:prebuild": "expo prebuild --platform ios",
+    "env:pull": "eas env:pull --environment production",
     "generate-assets": "node scripts/generate-assets.mjs",
     "typecheck": "tsc --noEmit"
   },

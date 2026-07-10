@@ -30,9 +30,8 @@ export default function NewJobScreen() {
       work_completed_notes: null,
       additional_works: null,
       additional_materials: null,
-      deleted_at: null,
-      job_notification_ids: null,
-      quote_id: null,
+    deleted_at: null,
+    quote_id: null,
       property_id: null,
     });
     await syncLastAppointmentFromJob(user.id, job.customer_id, job);

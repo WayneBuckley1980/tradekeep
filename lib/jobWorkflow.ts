@@ -1,8 +1,8 @@
 import { scheduleAfterJobReminder, scheduleAfterPaidReminder, syncCustomerPaidTotal } from '@/lib/automations';
-import { addJobEventToCalendar } from '@/lib/calendar';
+import { removeCalendarEvent, replaceJobCalendarEvent } from '@/lib/calendar';
 import { DocumentEmailCancelledError, generateAndEmailDocument, type DocumentDetails } from '@/lib/documents';
 import { cancelJobStartReminders, scheduleJobStartReminders } from '@/lib/jobReminders';
-import { createInvoice, fetchInvoiceForJob, updateInvoice } from '@/lib/invoices';
+import { createInvoice, fetchInvoice, fetchInvoiceForJob, updateInvoice } from '@/lib/invoices';
 import {
   advanceJobPipelineTo,
   createJob,
@@ -13,14 +13,25 @@ import {
   updateJob,
 } from '@/lib/jobs';
 import { pipelineStatusIndex } from '@/lib/jobPipeline';
-import { createPayment } from '@/lib/payments';
+import { createPayment, deletePayment, fetchPaymentsForInvoice } from '@/lib/payments';
 import { fetchQuoteLineItems, formatQuoteLineItemLabel } from '@/lib/quoteItems';
 import { fetchQuote, updateQuote } from '@/lib/quotes';
 import { generateInvoiceReference } from '@/lib/references';
-import type { Customer, Invoice, Job, Profile, Quote } from '@/types/database';
+import type { Customer, Invoice, Job, JobCalendarEventIds, Payment, Profile, Quote } from '@/types/database';
 
 function formatDocDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-GB');
+}
+
+function setCalendarEventId(
+  ids: JobCalendarEventIds | null | undefined,
+  key: keyof JobCalendarEventIds,
+  eventId: string | null | undefined,
+): JobCalendarEventIds {
+  const next = { ...(ids ?? {}) };
+  if (eventId) next[key] = eventId;
+  else delete next[key];
+  return next;
 }
 
 function quoteDocumentDetails(quote: Quote, lineItems: { label: string; amount: number }[]): DocumentDetails {
@@ -186,7 +197,6 @@ export async function acceptQuoteAndActivateJob(
         additional_works: null,
         additional_materials: null,
         deleted_at: null,
-        job_notification_ids: null,
         quote_id: freshQuote.id,
         property_id: null,
       });
@@ -200,11 +210,14 @@ export async function acceptQuoteAndActivateJob(
 
   if (addToCalendar) {
     try {
-      await addJobEventToCalendar({
+      const startEventId = await replaceJobCalendarEvent(job.calendar_event_ids?.start, {
         title: job.title,
         startDate: new Date(startAt),
         location: [customer.address_line1, customer.city].filter(Boolean).join(', '),
         notes: 'TradeKeepCRM job start',
+      });
+      job = await updateJob(userId, job.id, {
+        calendar_event_ids: setCalendarEventId(job.calendar_event_ids, 'start', startEventId),
       });
     } catch (error) {
       console.error('Failed to add job to calendar', error);
@@ -404,7 +417,37 @@ export async function logPaymentWithReceipt(
     const paidInvoice = { ...invoice, status: 'paid' as const };
     return completeJobAfterPayment(userId, paidInvoice);
   }
+
   return null;
+}
+
+/** Delete a payment and undo invoice paid / job complete side effects where needed. */
+export async function removeRecordedPayment(userId: string, payment: Payment): Promise<void> {
+  const { invoice_id: invoiceId, customer_id: customerId, job_id: jobId } = payment;
+
+  await deletePayment(userId, payment.id);
+
+  if (invoiceId) {
+    const invoice = await fetchInvoice(userId, invoiceId);
+    if (invoice?.status === 'paid') {
+      const remaining = await fetchPaymentsForInvoice(userId, invoiceId);
+      const paidTotal = remaining.reduce((sum, p) => sum + Number(p.amount), 0);
+      if (paidTotal < Number(invoice.amount)) {
+        await updateInvoice(userId, invoice.id, { status: 'sent' });
+      }
+    }
+  }
+
+  const resolvedJobId = jobId ?? (invoiceId ? (await fetchInvoice(userId, invoiceId))?.job_id : null);
+  if (resolvedJobId) {
+    const job = await fetchJob(userId, resolvedJobId);
+    const invoice = await fetchInvoiceForJob(userId, resolvedJobId);
+    if (job?.pipeline_status === 'complete' && invoice && invoice.status !== 'paid') {
+      await updateJob(userId, resolvedJobId, { pipeline_status: 'invoiced', status: 'in_progress' });
+    }
+  }
+
+  await syncCustomerPaidTotal(userId, customerId);
 }
 
 export async function saveVisitPlan(
@@ -415,22 +458,35 @@ export async function saveVisitPlan(
   addToCalendar?: boolean,
   customer?: Customer,
 ): Promise<Job> {
-  const updated = await updateJob(userId, job.id, {
+  let calendar_event_ids: JobCalendarEventIds = { ...(job.calendar_event_ids ?? {}) };
+
+  if (visitRequired && visitAt && addToCalendar && customer) {
+    try {
+      const visitEventId = await replaceJobCalendarEvent(calendar_event_ids.visit, {
+        title: `Site visit: ${job.title}`,
+        startDate: new Date(visitAt),
+        location: [customer.address_line1, customer.city].filter(Boolean).join(', '),
+        notes: 'TradeKeepCRM client visit',
+      });
+      calendar_event_ids = setCalendarEventId(calendar_event_ids, 'visit', visitEventId);
+    } catch (error) {
+      console.error('Failed to add visit to calendar', error);
+    }
+  } else if (calendar_event_ids.visit) {
+    try {
+      await removeCalendarEvent(calendar_event_ids.visit);
+      calendar_event_ids = setCalendarEventId(calendar_event_ids, 'visit', null);
+    } catch (error) {
+      console.error('Failed to remove visit from calendar', error);
+    }
+  }
+
+  return updateJob(userId, job.id, {
     visit_required: visitRequired,
     visit_at: visitRequired ? visitAt : null,
     scheduled_at: visitRequired && visitAt ? visitAt : job.scheduled_at,
+    calendar_event_ids,
   });
-
-  if (visitRequired && visitAt && addToCalendar && customer) {
-    await addJobEventToCalendar({
-      title: `Site visit: ${job.title}`,
-      startDate: new Date(visitAt),
-      location: [customer.address_line1, customer.city].filter(Boolean).join(', '),
-      notes: 'TradeKeepCRM client visit',
-    });
-  }
-
-  return updated;
 }
 
 export async function rescheduleJobStart(
@@ -443,20 +499,33 @@ export async function rescheduleJobStart(
   await cancelJobStartReminders(job.job_notification_ids);
   const job_notification_ids = await scheduleJobStartReminders(job.id, job.title, startAt);
 
-  const updated = await updateJob(userId, job.id, {
+  let calendar_event_ids: JobCalendarEventIds = { ...(job.calendar_event_ids ?? {}) };
+
+  if (addToCalendar && customer) {
+    try {
+      const startEventId = await replaceJobCalendarEvent(calendar_event_ids.start, {
+        title: job.title,
+        startDate: new Date(startAt),
+        location: [customer.address_line1, customer.city].filter(Boolean).join(', '),
+        notes: 'TradeKeepCRM job start',
+      });
+      calendar_event_ids = setCalendarEventId(calendar_event_ids, 'start', startEventId);
+    } catch (error) {
+      console.error('Failed to update job start calendar event', error);
+    }
+  } else if (calendar_event_ids.start) {
+    try {
+      await removeCalendarEvent(calendar_event_ids.start);
+      calendar_event_ids = setCalendarEventId(calendar_event_ids, 'start', null);
+    } catch (error) {
+      console.error('Failed to remove job start from calendar', error);
+    }
+  }
+
+  return updateJob(userId, job.id, {
     start_at: startAt,
     scheduled_at: startAt,
     job_notification_ids,
+    calendar_event_ids,
   });
-
-  if (addToCalendar && customer) {
-    await addJobEventToCalendar({
-      title: job.title,
-      startDate: new Date(startAt),
-      location: [customer.address_line1, customer.city].filter(Boolean).join(', '),
-      notes: 'TradeKeepCRM job start',
-    });
-  }
-
-  return updated;
 }
