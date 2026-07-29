@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AuthProvider } from '@/contexts/AuthContext';
+import { recordAppLaunch } from '@/lib/appReview';
 import { stackScreenOptions } from '@/lib/stackScreenOptions';
 
 SplashScreen.preventAutoHideAsync();
@@ -15,6 +16,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     SplashScreen.hideAsync();
+    void recordAppLaunch();
   }, []);
 
   useEffect(() => {

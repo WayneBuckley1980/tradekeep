@@ -6,6 +6,7 @@ import { KeyboardSafeScroll } from '@/components/KeyboardSafeScroll';
 import { colors, FREE_TIER_LIMIT, inputStyle, spacing, typography } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { updateProfile } from '@/lib/customers';
+import { openAppStoreReviewPage } from '@/lib/appReview';
 import { restorePurchases } from '@/lib/purchases';
 import { createTag, deleteTag, ensureDefaultTags, fetchTags } from '@/lib/tags';
 import { WORK_LOCATIONS } from '@/lib/terminology';
@@ -146,9 +147,17 @@ export default function MoreScreen() {
         <Text style={styles.rowText}>Archived jobs</Text>
       </Pressable>
       <Pressable style={styles.row} onPress={handleRestore}><Text style={styles.rowText}>Restore purchases</Text></Pressable>
+      <Pressable
+        style={styles.row}
+        onPress={() => {
+          openAppStoreReviewPage().catch(console.error);
+        }}
+      >
+        <Text style={styles.rowText}>Rate TradeKeep on the App Store</Text>
+      </Pressable>
       <Pressable style={styles.row} onPress={handleSignOut}><Text style={[styles.rowText, styles.destructive]}>Sign out</Text></Pressable>
 
-      <Text style={styles.footer}>TradeKeepCRM v2.2</Text>
+      <Text style={styles.footer}>TradeKeep v2.2</Text>
     </KeyboardSafeScroll>
   );
 }

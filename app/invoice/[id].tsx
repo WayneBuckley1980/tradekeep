@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { colors, inputStyle, spacing, typography } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { pipelineErrorMessage } from '@/lib/jobPipeline';
+import { recordJobCompleted, scheduleAppReviewIfEligible } from '@/lib/appReview';
 import {
   completeJobAfterPayment,
   logPaymentWithReceipt,
@@ -70,6 +71,8 @@ export default function InvoiceDetailScreen() {
 
   const handleCelebrationDismiss = () => {
     setShowCelebration(false);
+    void recordJobCompleted();
+    scheduleAppReviewIfEligible('job_complete');
     router.replace({ pathname: '/(tabs)/jobs', params: { tab: 'completed' } });
   };
 

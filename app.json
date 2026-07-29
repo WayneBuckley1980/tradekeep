@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "TradeKeepCRM",
+    "name": "TradeKeep",
     "slug": "tradekeep",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,12 +13,14 @@
       "bundleIdentifier": "com.tradekeep.app",
       "usesAppleSignIn": true,
       "infoPlist": {
+        "CFBundleDisplayName": "TradeKeep",
         "UIBackgroundModes": [
           "remote-notification"
         ],
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCalendarsUsageDescription": "TradeKeepCRM adds site visits and job start dates to your calendar when you choose to."
-      }
+        "NSCalendarsUsageDescription": "TradeKeep adds site visits and job start dates to your calendar when you choose to."
+      },
+      "appStoreUrl": "https://apps.apple.com/app/id6784760558"
     },
     "plugins": [
       "expo-router",
@@ -40,7 +42,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "TradeKeepCRM needs photo library access for before/after job photos and client documents."
+          "photosPermission": "TradeKeep needs photo library access for before/after job photos and client documents."
         }
       ],
       "expo-audio",

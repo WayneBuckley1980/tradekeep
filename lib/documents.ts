@@ -88,7 +88,7 @@ function buildDocumentHtml(
 </head>
 <body>
   <div class="header">
-    <div class="brand">${escapeHtml(profile.business_name ?? 'TradeKeepCRM')}</div>
+    <div class="brand">${escapeHtml(profile.business_name ?? 'TradeKeep')}</div>
     <div class="address">${businessAddress}</div>
   </div>
   <div class="meta">
@@ -119,7 +119,7 @@ export async function generateDocumentPdf(
 }
 
 function subjectFor(profile: Profile, docType: DocumentType, reference: string): string {
-  const business = profile.business_name ?? 'TradeKeepCRM';
+  const business = profile.business_name ?? 'TradeKeep';
   return `${business} — ${docType} ${reference}`;
 }
 

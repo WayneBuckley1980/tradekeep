@@ -1,0 +1,3 @@
+-- TradeKeep: apply migrations 013 + 014
+-- Run as TWO separate queries in Supabase SQL Editor (do not combine).
+-- See: apply-013-calendar.sql and apply-014-pipeline.sql

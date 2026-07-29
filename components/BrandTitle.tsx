@@ -3,7 +3,7 @@ import { StyleSheet, Text } from 'react-native';
 import { colors, typography } from '@/constants/theme';
 
 export function BrandTitle() {
-  return <Text style={styles.brand}>TradeKeepCRM</Text>;
+  return <Text style={styles.brand}>TradeKeep</Text>;
 }
 
 const styles = StyleSheet.create({

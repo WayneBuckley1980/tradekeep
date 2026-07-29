@@ -202,7 +202,7 @@ const SCREENS = {
     headline: 'Manage every client in one place',
     subtitle: 'Clients, leads and follow-ups — organised.',
     render: (x, y, w, h, s) => {
-      let svg = appHeader(x, y, w, 'TradeKeepCRM', s);
+      let svg = appHeader(x, y, w, 'TradeKeep', s);
       const cy = y + 88 * s;
       svg += `<rect x="${x}" y="${cy}" width="${w}" height="${36 * s}" fill="${C.background}"/>`;
       svg += text(x + 16 * s, cy + 14 * s, 'Business type', 12 * s, C.textMuted);
@@ -330,7 +330,7 @@ const SCREENS = {
     headline: 'Turn enquiries into loyal clients',
     subtitle: 'Capture leads and convert them with one tap.',
     render: (x, y, w, h, s) => {
-      let svg = appHeader(x, y, w, 'TradeKeepCRM', s);
+      let svg = appHeader(x, y, w, 'TradeKeep', s);
       const cy = y + 88 * s;
       svg += `<rect x="${x}" y="${cy}" width="${w}" height="${36 * s}" fill="${C.background}"/>`;
       svg += text(x + 16 * s, cy + 14 * s, 'Business type', 12 * s, C.textMuted);
@@ -484,10 +484,10 @@ async function generateSet(outDir, width, height, deviceLabel) {
 
 async function main() {
   console.log('Generating iPhone 6.5" screenshots (1284×2778)…');
-  await generateSet(OUT_IPHONE, 1284, 2778, 'TradeKeepCRM · iPhone');
+  await generateSet(OUT_IPHONE, 1284, 2778, 'TradeKeep · iPhone');
 
   console.log('Generating iPad 13" screenshots (2048×2732)…');
-  await generateSet(OUT_IPAD, 2048, 2732, 'TradeKeepCRM · iPad');
+  await generateSet(OUT_IPAD, 2048, 2732, 'TradeKeep · iPad');
 
   console.log(`\nDone — ${SCREEN_ORDER.length} screenshots per device.`);
 }
