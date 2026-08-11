@@ -130,7 +130,7 @@ export default function HomeScreen() {
 
       <View style={styles.tabRow}>
         <Pressable style={[styles.tab, tab === 'leads' && styles.tabActive]} onPress={() => setTab('leads')}>
-          <Text style={styles.tabText}>Leads ({leads.length})</Text>
+          <Text style={styles.tabText}>Leads</Text>
         </Pressable>
         <Pressable style={[styles.tab, tab === 'clients' && styles.tabActive]} onPress={() => setTab('clients')}>
           <Text style={styles.tabText}>{terms.clients}</Text>

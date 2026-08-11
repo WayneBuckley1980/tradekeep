@@ -1,6 +1,7 @@
 import * as MailComposer from 'expo-mail-composer';
 import * as Print from 'expo-print';
 
+import { getBusinessLogoDataUri } from '@/lib/businessLogo';
 import { formatMoney } from '@/lib/money';
 import type { Customer, Profile } from '@/types/database';
 
@@ -58,6 +59,7 @@ function buildDocumentHtml(
   profile: Profile,
   client: Customer,
   doc: DocumentDetails,
+  logoDataUri: string | null,
 ): string {
   const businessAddress = escapeHtml(formatBusinessAddress(profile) || 'Your business address');
   const clientName = escapeHtml(client.name);
@@ -68,6 +70,10 @@ function buildDocumentHtml(
     )
     .join('');
 
+  const brandBlock = logoDataUri
+    ? `<img class="logo" src="${logoDataUri}" alt="${escapeHtml(profile.business_name ?? 'Logo')}" />`
+    : `<div class="brand">${escapeHtml(profile.business_name ?? 'TradeKeep')}</div>`;
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -76,6 +82,7 @@ function buildDocumentHtml(
   body { font-family: -apple-system, Helvetica, Arial, sans-serif; color: #1a1a1a; margin: 40px; font-size: 14px; }
   .header { position: relative; min-height: 90px; margin-bottom: 32px; }
   .brand { font-size: 22px; font-weight: 700; }
+  .logo { max-height: 72px; max-width: 220px; object-fit: contain; display: block; }
   .address { position: absolute; top: 0; right: 0; text-align: right; white-space: pre-line; font-size: 12px; color: #444; max-width: 45%; }
   .meta { color: #666; margin-bottom: 24px; }
   .greeting { margin-bottom: 20px; font-size: 15px; }
@@ -88,7 +95,7 @@ function buildDocumentHtml(
 </head>
 <body>
   <div class="header">
-    <div class="brand">${escapeHtml(profile.business_name ?? 'TradeKeep')}</div>
+    ${brandBlock}
     <div class="address">${businessAddress}</div>
   </div>
   <div class="meta">
@@ -113,7 +120,8 @@ export async function generateDocumentPdf(
   client: Customer,
   doc: DocumentDetails,
 ): Promise<string> {
-  const html = buildDocumentHtml(profile, client, doc);
+  const logoDataUri = await getBusinessLogoDataUri(profile.logo_path);
+  const html = buildDocumentHtml(profile, client, doc, logoDataUri);
   const { uri } = await Print.printToFileAsync({ html, base64: false });
   return uri;
 }

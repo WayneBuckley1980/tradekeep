@@ -83,6 +83,7 @@ export type Profile = {
   business_address_line2: string | null;
   business_city: string | null;
   business_postcode: string | null;
+  logo_path: string | null;
   business_type: BusinessType | null;
   work_location: WorkLocationType;
   onboarding_completed: boolean;
@@ -267,8 +268,13 @@ export type CustomerInsert = Omit<Customer, 'id' | 'created_at' | 'updated_at' |
 
 export type CustomerUpdate = Partial<Omit<Customer, 'id' | 'user_id' | 'created_at' | 'updated_at'>>;
 
-export type JobInsert = Omit<Job, 'id' | 'created_at' | 'updated_at' | 'user_id' | 'pipeline_status'> & {
+export type JobInsert = Omit<
+  Job,
+  'id' | 'created_at' | 'updated_at' | 'user_id' | 'pipeline_status' | 'job_notification_ids' | 'calendar_event_ids'
+> & {
   pipeline_status?: JobPipelineStatus;
+  job_notification_ids?: JobNotificationIds | null;
+  calendar_event_ids?: JobCalendarEventIds | null;
 };
 export type JobUpdate = Partial<Omit<Job, 'id' | 'user_id' | 'created_at' | 'updated_at'>>;
 

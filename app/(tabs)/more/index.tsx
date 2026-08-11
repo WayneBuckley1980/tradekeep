@@ -1,10 +1,16 @@
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Card } from '@/components/Card';
 import { KeyboardSafeScroll } from '@/components/KeyboardSafeScroll';
 import { colors, FREE_TIER_LIMIT, inputStyle, spacing, typography } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  getBusinessLogoUrl,
+  pickBusinessLogo,
+  removeBusinessLogo,
+  uploadBusinessLogo,
+} from '@/lib/businessLogo';
 import { updateProfile } from '@/lib/customers';
 import { openAppStoreReviewPage } from '@/lib/appReview';
 import { restorePurchases } from '@/lib/purchases';
@@ -23,6 +29,8 @@ export default function MoreScreen() {
   const [businessCity, setBusinessCity] = useState('');
   const [businessPostcode, setBusinessPostcode] = useState('');
   const [workLocation, setWorkLocation] = useState<WorkLocationType>('visit_customers');
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
   const [newTag, setNewTag] = useState('');
 
   useFocusEffect(
@@ -40,6 +48,9 @@ export default function MoreScreen() {
       setBusinessCity(profile?.business_city ?? '');
       setBusinessPostcode(profile?.business_postcode ?? '');
       setWorkLocation(profile?.work_location ?? 'visit_customers');
+      getBusinessLogoUrl(profile?.logo_path)
+        .then(setLogoUrl)
+        .catch(() => setLogoUrl(null));
     }, [user?.id, profile]),
   );
 
@@ -57,6 +68,45 @@ export default function MoreScreen() {
     });
     await refreshProfile();
     Alert.alert('Saved', 'Business profile updated.');
+  };
+
+  const handleAddLogo = async () => {
+    if (!user?.id) return;
+    setLogoBusy(true);
+    try {
+      const picked = await pickBusinessLogo();
+      if (!picked) return;
+      await uploadBusinessLogo(user.id, picked.uri, picked.fileName, profile?.logo_path);
+      await refreshProfile();
+      Alert.alert('Logo saved', 'Your company logo will appear on quotes, invoices, and receipts.');
+    } catch (error) {
+      Alert.alert('Could not save logo', error instanceof Error ? error.message : 'Unknown error');
+    } finally {
+      setLogoBusy(false);
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    if (!user?.id) return;
+    Alert.alert('Remove logo', 'Remove your company logo from PDFs?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          setLogoBusy(true);
+          try {
+            await removeBusinessLogo(user.id, profile?.logo_path);
+            setLogoUrl(null);
+            await refreshProfile();
+          } catch (error) {
+            Alert.alert('Could not remove logo', error instanceof Error ? error.message : 'Unknown error');
+          } finally {
+            setLogoBusy(false);
+          }
+        },
+      },
+    ]);
   };
 
   const handleRestore = async () => {
@@ -90,6 +140,23 @@ export default function MoreScreen() {
     <KeyboardSafeScroll contentContainerStyle={styles.content} bottomInset={160} wrapStyle={styles.container}>
       <Text style={styles.sectionTitle}>Business profile</Text>
       <Card style={styles.card}>
+        <Text style={styles.label}>Company logo (quotes, invoices, receipts)</Text>
+        {logoUrl ? (
+          <Image source={{ uri: logoUrl }} style={styles.logoPreview} resizeMode="contain" />
+        ) : (
+          <Text style={styles.logoHint}>No logo yet — PDFs will show your business name.</Text>
+        )}
+        <View style={styles.logoActions}>
+          <Pressable style={[styles.btn, styles.logoBtn, logoBusy && styles.disabled]} onPress={handleAddLogo} disabled={logoBusy}>
+            <Text style={styles.btnText}>{logoBusy ? 'Working…' : logoUrl ? 'Change logo' : 'Add logo'}</Text>
+          </Pressable>
+          {logoUrl ? (
+            <Pressable style={styles.removeLogo} onPress={handleRemoveLogo} disabled={logoBusy}>
+              <Text style={styles.deleteTag}>Remove</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
         <TextInput style={styles.input} value={businessName} onChangeText={setBusinessName} placeholder="Business name" placeholderTextColor={colors.textMuted} />
         <TextInput style={styles.input} value={businessPhone} onChangeText={setBusinessPhone} placeholder="Phone" placeholderTextColor={colors.textMuted} keyboardType="phone-pad" />
         <TextInput style={styles.input} value={businessEmail} onChangeText={setBusinessEmail} placeholder="Email" placeholderTextColor={colors.textMuted} keyboardType="email-address" autoCapitalize="none" />
@@ -169,8 +236,21 @@ const styles = StyleSheet.create({
   card: { marginBottom: spacing.md },
   input: { ...inputStyle, marginBottom: spacing.sm },
   btn: { backgroundColor: colors.ctaBackground, borderRadius: 10, padding: spacing.md, alignItems: 'center', marginTop: spacing.sm },
+  logoBtn: { flex: 1, marginTop: 0 },
   smallBtn: { backgroundColor: colors.ctaBackground, borderRadius: 10, padding: spacing.md, marginLeft: spacing.sm },
   btnText: { ...typography.label, color: colors.ctaText, fontWeight: '700' },
+  logoPreview: {
+    width: '100%',
+    height: 80,
+    marginTop: spacing.sm,
+    marginBottom: spacing.sm,
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: 8,
+  },
+  logoHint: { ...typography.caption, color: colors.textMuted, marginTop: spacing.xs, marginBottom: spacing.sm },
+  logoActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.md },
+  removeLogo: { paddingVertical: spacing.sm },
+  disabled: { opacity: 0.6 },
   tagRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.sm },
   tagName: { ...typography.body, fontWeight: '600' },
   deleteTag: { ...typography.caption, color: colors.statusOverdue },

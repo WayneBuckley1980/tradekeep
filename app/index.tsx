@@ -7,6 +7,8 @@ import { colors } from '@/constants/theme';
 export default function Index() {
   const { session, loading, profile } = useAuth();
 
+  // Wait for session restore and first profile load so Apple reviewers
+  // never flash sign-in after a successful authentication.
   if (loading || (session && !profile)) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' }}>

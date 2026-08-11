@@ -6,14 +6,13 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import type { Session, User } from '@supabase/supabase-js';
 
 import { ensureProfile, updateSubscriptionTier } from '@/lib/customers';
 import {
   hasProEntitlement,
-  initPurchases,
   loginPurchases,
   logoutPurchases,
   subscribeToCustomerInfo,
@@ -29,7 +28,7 @@ type AuthContextValue = {
   profile: Profile | null;
   loading: boolean;
   isPro: boolean;
-  signInWithApple: () => Promise<void>;
+  signInWithApple: () => Promise<Session>;
   signInWithEmail: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -58,10 +57,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const nextProfile = await ensureProfile(session.user.id);
     setProfile(nextProfile);
 
-    const entitled = await hasProEntitlement();
-    if (entitled && nextProfile.subscription_tier !== 'pro') {
-      await updateSubscriptionTier(session.user.id, 'pro', null);
-      setProfile({ ...nextProfile, subscription_tier: 'pro' });
+    try {
+      const entitled = await hasProEntitlement();
+      if (entitled && nextProfile.subscription_tier !== 'pro') {
+        await updateSubscriptionTier(session.user.id, 'pro', null);
+        setProfile({ ...nextProfile, subscription_tier: 'pro' });
+      }
+    } catch (error) {
+      console.warn('Failed to sync subscription entitlement', error);
     }
   }, [session?.user?.id]);
 
@@ -76,11 +79,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
+      if (!nextSession) setProfile(null);
+    });
+
+    // Keep refresh tokens alive while the app is foregrounded (Supabase RN guidance).
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void supabase.auth.startAutoRefresh();
+      } else {
+        void supabase.auth.stopAutoRefresh();
+      }
     });
 
     return () => {
       mounted = false;
       listener.subscription.unsubscribe();
+      appState.remove();
     };
   }, []);
 
@@ -91,21 +105,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let active = true;
+    const userId = session.user.id;
 
     (async () => {
       try {
-        await loginPurchases(session.user.id);
-        const nextProfile = await ensureProfile(session.user.id);
+        // Profile must succeed even if RevenueCat fails — otherwise reviewers
+        // can bounce back through the loading/auth gate with no usable session UI.
+        const nextProfile = await ensureProfile(userId);
         if (!active) return;
         setProfile(nextProfile);
-        await syncReminders(session.user.id);
       } catch (error) {
-        console.warn('Auth bootstrap failed', error);
+        console.warn('Failed to load profile', error);
+      }
+
+      try {
+        await loginPurchases(userId);
+      } catch (error) {
+        console.warn('RevenueCat login failed', error);
+      }
+
+      try {
+        await syncReminders(userId);
+      } catch (error) {
+        console.warn('Reminder sync failed', error);
       }
     })();
 
     const unsubscribe = subscribeToCustomerInfo(() => {
-      refreshProfile();
+      void refreshProfile();
     });
 
     return () => {
@@ -114,7 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [session?.user?.id, refreshProfile, syncReminders]);
 
-  const signInWithApple = useCallback(async () => {
+  const signInWithApple = useCallback(async (): Promise<Session> => {
     if (Platform.OS !== 'ios') {
       throw new Error('Sign in with Apple is only available on iOS');
     }
@@ -130,12 +157,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Apple Sign In failed — no identity token');
     }
 
-    const { error } = await supabase.auth.signInWithIdToken({
+    const { data, error } = await supabase.auth.signInWithIdToken({
       provider: 'apple',
       token: credential.identityToken,
     });
 
     if (error) throw error;
+    if (!data.session) {
+      throw new Error('Apple Sign In succeeded but no session was created. Check Supabase Apple provider Client IDs include com.tradekeep.app.');
+    }
+
+    // Optimistic update so routing does not wait on a storage round-trip.
+    setSession(data.session);
+
+    if (credential.fullName?.givenName || credential.fullName?.familyName) {
+      const nameParts = [
+        credential.fullName.givenName,
+        credential.fullName.middleName,
+        credential.fullName.familyName,
+      ].filter(Boolean);
+      try {
+        await supabase.auth.updateUser({
+          data: {
+            full_name: nameParts.join(' '),
+            given_name: credential.fullName.givenName,
+            family_name: credential.fullName.familyName,
+          },
+        });
+      } catch (error) {
+        console.warn('Failed to save Apple full name', error);
+      }
+    }
+
+    return data.session;
   }, []);
 
   const signInWithEmail = useCallback(async (email: string) => {
@@ -153,6 +207,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await logoutPurchases();
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
+    setSession(null);
+    setProfile(null);
   }, []);
 
   const value = useMemo<AuthContextValue>(

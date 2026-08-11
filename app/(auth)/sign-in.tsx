@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -16,15 +16,23 @@ import { useAuth, isSupabaseConfigured } from '@/contexts/AuthContext';
 import { colors, inputStyle, spacing, typography } from '@/constants/theme';
 
 export default function SignInScreen() {
-  const { signInWithApple, signInWithEmail } = useAuth();
+  const { session, signInWithApple, signInWithEmail } = useAuth();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (session) {
+      router.replace('/');
+    }
+  }, [session]);
+
   const handleApple = async () => {
+    if (loading) return;
     setLoading(true);
     try {
       await signInWithApple();
-      router.replace('/(tabs)/home');
+      // Route through the root gate so session/profile loading is respected.
+      router.replace('/');
     } catch (error) {
       if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
       Alert.alert('Sign in failed', error instanceof Error ? error.message : 'Unknown error');

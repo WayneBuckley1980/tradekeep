@@ -14,15 +14,38 @@ export async function fetchProfile(userId: string): Promise<Profile | null> {
 
 export async function ensureProfile(userId: string): Promise<Profile> {
   const existing = await fetchProfile(userId);
-  if (existing) return existing;
+  if (existing) {
+    // Trigger-created profiles default onboarding_completed=false; complete them
+    // so first Apple sign-in lands in the app instead of a half-setup state.
+    if (!existing.onboarding_completed) {
+      return updateProfile(userId, { onboarding_completed: true });
+    }
+    return existing;
+  }
 
   const { data, error } = await supabase
     .from('profiles')
-    .insert({ id: userId, subscription_tier: 'free', business_type: null, work_location: 'visit_customers', onboarding_completed: true })
+    .insert({
+      id: userId,
+      subscription_tier: 'free',
+      business_type: null,
+      work_location: 'visit_customers',
+      onboarding_completed: true,
+    })
     .select('*')
     .single();
 
-  if (error) throw error;
+  // Concurrent insert from auth trigger — fetch the row that already exists.
+  if (error) {
+    const raced = await fetchProfile(userId);
+    if (raced) {
+      if (!raced.onboarding_completed) {
+        return updateProfile(userId, { onboarding_completed: true });
+      }
+      return raced;
+    }
+    throw error;
+  }
   return data;
 }
 
@@ -128,6 +151,7 @@ export async function updateProfile(
       | 'business_address_line2'
       | 'business_city'
       | 'business_postcode'
+      | 'logo_path'
       | 'business_type'
       | 'work_location'
       | 'onboarding_completed'
