@@ -3,10 +3,10 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
-import { createSessionFromUrl, urlLooksLikeAuthCallback } from '@/lib/auth-callback';
+import { formatAuthError, handleAuthCallbackUrl, urlHasAuthCredentials } from '@/lib/auth-callback';
 import { colors, spacing, typography } from '@/constants/theme';
 
-const WAIT_FOR_URL_MS = 8000;
+const WAIT_FOR_URL_MS = 12000;
 
 export default function AuthCallbackScreen() {
   const url = Linking.useLinkingURL();
@@ -19,33 +19,36 @@ export default function AuthCallbackScreen() {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
     async function handleCallback(incomingUrl: string) {
-      if (!urlLooksLikeAuthCallback(incomingUrl)) return;
+      if (!urlHasAuthCredentials(incomingUrl)) return;
       if (handledRef.current === incomingUrl) return;
       handledRef.current = incomingUrl;
 
       try {
         setStatus('Signing you in…');
-        await createSessionFromUrl(incomingUrl);
+        const session = await handleAuthCallbackUrl(incomingUrl);
+        if (!session) return;
         if (!active) return;
         router.replace('/');
       } catch (err) {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Could not complete sign-in.');
+        setError(formatAuthError(err));
       }
     }
 
     const candidate = url ?? Linking.getLinkingURL();
-    if (candidate) {
+    if (candidate && urlHasAuthCredentials(candidate)) {
       void handleCallback(candidate);
     } else {
       void Linking.getInitialURL().then((initialUrl) => {
-        if (initialUrl && active) void handleCallback(initialUrl);
+        if (initialUrl && active && urlHasAuthCredentials(initialUrl)) {
+          void handleCallback(initialUrl);
+        }
       });
 
       timeoutId = setTimeout(() => {
         if (!active || handledRef.current) return;
         setError(
-          'The magic link opened the app, but sign-in details were missing. Request a new link, or use Sign in with Apple.',
+          'The magic link opened TradeKeep, but sign-in details never arrived. Open the link on the same iPhone you used to request it, or use Sign in with Apple.',
         );
       }, WAIT_FOR_URL_MS);
     }
