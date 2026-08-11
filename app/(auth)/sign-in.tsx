@@ -13,6 +13,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 
 import { useAuth, isSupabaseConfigured } from '@/contexts/AuthContext';
+import { formatAuthError } from '@/lib/auth-callback';
 import { colors, inputStyle, spacing, typography } from '@/constants/theme';
 
 export default function SignInScreen() {
@@ -35,7 +36,7 @@ export default function SignInScreen() {
       router.replace('/');
     } catch (error) {
       if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
-      Alert.alert('Sign in failed', error instanceof Error ? error.message : 'Unknown error');
+      Alert.alert('Sign in failed', formatAuthError(error));
     } finally {
       setLoading(false);
     }
@@ -50,9 +51,12 @@ export default function SignInScreen() {
     setLoading(true);
     try {
       await signInWithEmail(email);
-      Alert.alert('Check your email', 'We sent you a magic link to sign in.');
+      Alert.alert(
+        'Check your email',
+        'Open the magic link on this iPhone. It should return you to TradeKeep and sign you in automatically.',
+      );
     } catch (error) {
-      Alert.alert('Sign in failed', error instanceof Error ? error.message : 'Unknown error');
+      Alert.alert('Sign in failed', formatAuthError(error));
     } finally {
       setLoading(false);
     }
