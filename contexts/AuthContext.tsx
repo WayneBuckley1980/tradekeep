@@ -19,6 +19,7 @@ import {
 } from '@/lib/purchases';
 import { resyncAllFollowUpNotifications } from '@/lib/notifications';
 import { fetchCustomers, updateNotificationIds } from '@/lib/customers';
+import { getAuthRedirectUrl } from '@/lib/auth-callback';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
@@ -193,10 +194,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signInWithEmail = useCallback(async (email: string) => {
+    const redirectTo = getAuthRedirectUrl();
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
       options: {
-        emailRedirectTo: 'tradekeep://auth/callback',
+        emailRedirectTo: redirectTo,
+        shouldCreateUser: true,
       },
     });
 
