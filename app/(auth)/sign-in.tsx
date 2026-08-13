@@ -13,6 +13,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 
 import { useAuth, isSupabaseConfigured } from '@/contexts/AuthContext';
+import { formatAuthError } from '@/lib/auth-callback';
 import { colors, inputStyle, spacing, typography } from '@/constants/theme';
 
 export default function SignInScreen() {
@@ -31,12 +32,15 @@ export default function SignInScreen() {
     setLoading(true);
     try {
       await signInWithApple();
-      // Route through the root gate so session/profile loading is respected.
-      router.replace('/');
+      // Do not navigate here. Wait for `session` to commit in React state —
+      // replacing immediately can hit the auth gate while session is still null
+      // (common on slower review devices / iPad) and bounce back to sign-in.
     } catch (error) {
-      if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
-      Alert.alert('Sign in failed', error instanceof Error ? error.message : 'Unknown error');
-    } finally {
+      if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') {
+        setLoading(false);
+        return;
+      }
+      Alert.alert('Sign in failed', formatAuthError(error));
       setLoading(false);
     }
   };
@@ -50,9 +54,12 @@ export default function SignInScreen() {
     setLoading(true);
     try {
       await signInWithEmail(email);
-      Alert.alert('Check your email', 'We sent you a magic link to sign in.');
+      Alert.alert(
+        'Check your email',
+        'Open the magic link on this device. It should return you to TradeKeep and sign you in automatically.',
+      );
     } catch (error) {
-      Alert.alert('Sign in failed', error instanceof Error ? error.message : 'Unknown error');
+      Alert.alert('Sign in failed', formatAuthError(error));
     } finally {
       setLoading(false);
     }

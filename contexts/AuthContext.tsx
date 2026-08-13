@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -19,6 +20,7 @@ import {
 } from '@/lib/purchases';
 import { resyncAllFollowUpNotifications } from '@/lib/notifications';
 import { fetchCustomers, updateNotificationIds } from '@/lib/customers';
+import { getAuthRedirectUrl } from '@/lib/auth-callback';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
@@ -36,10 +38,35 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function fallbackProfile(userId: string): Profile {
+  return {
+    id: userId,
+    subscription_tier: 'free',
+    subscription_expires_at: null,
+    business_name: null,
+    business_phone: null,
+    business_email: null,
+    business_address_line1: null,
+    business_address_line2: null,
+    business_city: null,
+    business_postcode: null,
+    logo_path: null,
+    business_type: null,
+    work_location: 'visit_customers',
+    onboarding_completed: true,
+    created_at: new Date().toISOString(),
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  /** Bumped on sign-in so a late cold-start getSession cannot wipe the new session. */
+  const authEpochRef = useRef(0);
+  const signedInUserIdRef = useRef<string | null>(null);
+  /** Ignore spurious SIGNED_OUT for a short window after Apple Sign In. */
+  const protectSessionUntilRef = useRef(0);
 
   const syncReminders = useCallback(async (userId: string) => {
     try {
@@ -70,19 +97,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
+    const bootstrapEpoch = authEpochRef.current;
 
-    supabase.auth.getSession().then(({ data }) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
+
+      if (event === 'INITIAL_SESSION') {
+        // Ignore if Apple Sign In already advanced the epoch.
+        if (authEpochRef.current === bootstrapEpoch) {
+          signedInUserIdRef.current = nextSession?.user?.id ?? null;
+          setSession(nextSession);
+          if (!nextSession) setProfile(null);
+        }
+        setLoading(false);
+        return;
+      }
+
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        if (nextSession?.user?.id) {
+          signedInUserIdRef.current = nextSession.user.id;
+          setSession(nextSession);
+        }
+        return;
+      }
+
+      if (event === 'SIGNED_OUT') {
+        // Do not clear a brand-new Apple session if a spurious SIGNED_OUT races in.
+        if (Date.now() < protectSessionUntilRef.current && signedInUserIdRef.current) {
+          return;
+        }
+        signedInUserIdRef.current = null;
+        setSession(null);
+        setProfile(null);
+      }
+    });
+
+    // Fallback if INITIAL_SESSION never arrives. Must not overwrite a newer sign-in.
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      if (authEpochRef.current !== bootstrapEpoch) {
+        setLoading(false);
+        return;
+      }
+      signedInUserIdRef.current = data.session?.user?.id ?? null;
       setSession(data.session);
       setLoading(false);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      if (!nextSession) setProfile(null);
-    });
-
-    // Keep refresh tokens alive while the app is foregrounded (Supabase RN guidance).
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void supabase.auth.startAutoRefresh();
@@ -109,13 +170,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     (async () => {
       try {
-        // Profile must succeed even if RevenueCat fails — otherwise reviewers
-        // can bounce back through the loading/auth gate with no usable session UI.
         const nextProfile = await ensureProfile(userId);
         if (!active) return;
         setProfile(nextProfile);
       } catch (error) {
         console.warn('Failed to load profile', error);
+        if (!active) return;
+        // Fail open so reviewers still reach Home after Sign in with Apple.
+        setProfile(fallbackProfile(userId));
       }
 
       try {
@@ -164,39 +226,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (error) throw error;
     if (!data.session) {
-      throw new Error('Apple Sign In succeeded but no session was created. Check Supabase Apple provider Client IDs include com.tradekeep.app.');
+      throw new Error(
+        'Apple Sign In succeeded but no session was created. Check Supabase Apple provider Client IDs include com.tradekeep.app.',
+      );
     }
 
-    // Optimistic update so routing does not wait on a storage round-trip.
+    // Advance epoch BEFORE any async listener/bootstrap can race with null.
+    authEpochRef.current += 1;
+    signedInUserIdRef.current = data.session.user.id;
+    protectSessionUntilRef.current = Date.now() + 15_000;
     setSession(data.session);
+    setLoading(false);
 
+    // Defer metadata update so it cannot deadlock the auth client during SIGNED_IN.
     if (credential.fullName?.givenName || credential.fullName?.familyName) {
       const nameParts = [
         credential.fullName.givenName,
         credential.fullName.middleName,
         credential.fullName.familyName,
       ].filter(Boolean);
-      try {
-        await supabase.auth.updateUser({
-          data: {
-            full_name: nameParts.join(' '),
-            given_name: credential.fullName.givenName,
-            family_name: credential.fullName.familyName,
-          },
-        });
-      } catch (error) {
-        console.warn('Failed to save Apple full name', error);
-      }
+      setTimeout(() => {
+        void supabase.auth
+          .updateUser({
+            data: {
+              full_name: nameParts.join(' '),
+              given_name: credential.fullName?.givenName,
+              family_name: credential.fullName?.familyName,
+            },
+          })
+          .catch((err) => console.warn('Failed to save Apple full name', err));
+      }, 0);
+    }
+
+    const { data: verified } = await supabase.auth.getSession();
+    if (verified.session?.user?.id) {
+      signedInUserIdRef.current = verified.session.user.id;
+      setSession(verified.session);
+      return verified.session;
     }
 
     return data.session;
   }, []);
 
   const signInWithEmail = useCallback(async (email: string) => {
+    const redirectTo = getAuthRedirectUrl();
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
       options: {
-        emailRedirectTo: 'tradekeep://auth/callback',
+        emailRedirectTo: redirectTo,
+        shouldCreateUser: true,
       },
     });
 
@@ -205,6 +283,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     await logoutPurchases();
+    authEpochRef.current += 1;
+    signedInUserIdRef.current = null;
+    protectSessionUntilRef.current = 0;
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
     setSession(null);

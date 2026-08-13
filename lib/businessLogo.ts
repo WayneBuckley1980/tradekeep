@@ -87,16 +87,26 @@ export async function getBusinessLogoUrl(logoPath: string | null | undefined): P
 export async function getBusinessLogoDataUri(logoPath: string | null | undefined): Promise<string | null> {
   if (!logoPath) return null;
 
-  const { data, error } = await supabase.storage.from(BUCKET).download(logoPath);
-  if (error || !data) return null;
+  try {
+    const { data: signed, error: signError } = await supabase.storage
+      .from(BUCKET)
+      .createSignedUrl(logoPath, 3600);
+    if (signError || !signed?.signedUrl) return null;
 
-  const buffer = await data.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-  const base64 = btoa(binary);
+    const ext = logoPath.split('.').pop()?.toLowerCase() ?? 'jpg';
+    const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+    const cachePath = `${FileSystem.cacheDirectory}logo-${Date.now()}.${ext}`;
 
-  const ext = logoPath.split('.').pop()?.toLowerCase();
-  const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-  return `data:${mime};base64,${base64}`;
+    const download = await FileSystem.downloadAsync(signed.signedUrl, cachePath);
+    if (download.status !== 200) return null;
+
+    const base64 = await FileSystem.readAsStringAsync(download.uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+
+    return `data:${mime};base64,${base64}`;
+  } catch {
+    // If logo fetch fails, PDFs still generate with the business name header.
+    return null;
+  }
 }
