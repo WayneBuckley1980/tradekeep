@@ -47,7 +47,8 @@
       ],
       "expo-audio",
       "expo-mail-composer",
-      "expo-calendar"
+      "expo-calendar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
