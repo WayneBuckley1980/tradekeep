@@ -17,24 +17,24 @@ import { formatAuthError } from '@/lib/auth-callback';
 import { colors, inputStyle, spacing, typography } from '@/constants/theme';
 
 export default function SignInScreen() {
-  const { session, signInWithApple, signInWithEmail } = useAuth();
+  const { session, profile, signInWithApple, signInWithEmail } = useAuth();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (session) {
-      router.replace('/');
+    // Only leave sign-in once BOTH session and profile are in React state.
+    // Going straight to Home avoids the index gate briefly seeing a null session.
+    if (session && profile) {
+      router.replace('/(tabs)/home');
     }
-  }, [session]);
+  }, [session, profile]);
 
   const handleApple = async () => {
     if (loading) return;
     setLoading(true);
     try {
       await signInWithApple();
-      // Do not navigate here. Wait for `session` to commit in React state —
-      // replacing immediately can hit the auth gate while session is still null
-      // (common on slower review devices / iPad) and bounce back to sign-in.
+      // Navigation happens in the effect above after session+profile commit.
     } catch (error) {
       if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') {
         setLoading(false);
