@@ -32,12 +32,15 @@ export default function SignInScreen() {
     setLoading(true);
     try {
       await signInWithApple();
-      // Route through the root gate so session/profile loading is respected.
-      router.replace('/');
+      // Do not navigate here. Wait for `session` to commit in React state —
+      // replacing immediately can hit the auth gate while session is still null
+      // (common on slower review devices / iPad) and bounce back to sign-in.
     } catch (error) {
-      if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
+      if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') {
+        setLoading(false);
+        return;
+      }
       Alert.alert('Sign in failed', formatAuthError(error));
-    } finally {
       setLoading(false);
     }
   };
@@ -53,7 +56,7 @@ export default function SignInScreen() {
       await signInWithEmail(email);
       Alert.alert(
         'Check your email',
-        'Open the magic link on this iPhone. It should return you to TradeKeep and sign you in automatically.',
+        'Open the magic link on this device. It should return you to TradeKeep and sign you in automatically.',
       );
     } catch (error) {
       Alert.alert('Sign in failed', formatAuthError(error));

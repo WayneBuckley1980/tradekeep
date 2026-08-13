@@ -9,6 +9,7 @@ export default function Index() {
 
   // Wait for session restore and first profile load so Apple reviewers
   // never flash sign-in after a successful authentication.
+  // If session exists, never redirect to sign-in while profile is still loading.
   if (loading || (session && !profile)) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' }}>
