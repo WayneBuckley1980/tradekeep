@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/AuthContext';
 export default function TabLayout() {
   const { session, loading } = useAuth();
 
+  // Prefer spinner over bouncing to sign-in while auth is settling.
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' }}>
@@ -17,8 +18,10 @@ export default function TabLayout() {
     );
   }
 
+  // If we somehow land here without a session, go through the root gate
+  // (spinner / restore) instead of flashing the sign-in screen.
   if (!session) {
-    return <Redirect href="/(auth)/sign-in" />;
+    return <Redirect href="/" />;
   }
 
   return (

@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AuthProvider } from '@/contexts/AuthContext';
+import { AuthDeepLinkHandler } from '@/components/AuthDeepLinkHandler';
 import { recordAppLaunch } from '@/lib/appReview';
 import { stackScreenOptions } from '@/lib/stackScreenOptions';
 
@@ -33,6 +34,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
     <AuthProvider>
+      <AuthDeepLinkHandler />
       <StatusBar style="light" />
       <Stack screenOptions={stackScreenOptions}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
