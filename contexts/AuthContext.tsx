@@ -21,6 +21,7 @@ import {
 import { resyncAllFollowUpNotifications } from '@/lib/notifications';
 import { fetchCustomers, updateNotificationIds } from '@/lib/customers';
 import { getAuthRedirectUrl } from '@/lib/auth-callback';
+import { requestAccountDeletion } from '@/lib/accountDeletion';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
@@ -33,6 +34,7 @@ type AuthContextValue = {
   signInWithApple: () => Promise<Session>;
   signInWithEmail: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 };
 
@@ -304,6 +306,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (error) throw error;
   }, [commitSession]);
 
+  const deleteAccount = useCallback(async () => {
+    signingOutRef.current = true;
+    protectSessionUntilRef.current = 0;
+    authEpochRef.current += 1;
+
+    await requestAccountDeletion();
+
+    try {
+      await logoutPurchases();
+    } catch (error) {
+      console.warn('RevenueCat logout after account deletion failed', error);
+    }
+
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      // Server-side user is already gone; clear local state regardless.
+    }
+
+    commitSession(null);
+  }, [commitSession]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
@@ -314,9 +338,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signInWithApple,
       signInWithEmail,
       signOut,
+      deleteAccount,
       refreshProfile,
     }),
-    [session, profile, loading, signInWithApple, signInWithEmail, signOut, refreshProfile],
+    [session, profile, loading, signInWithApple, signInWithEmail, signOut, deleteAccount, refreshProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
