@@ -14,6 +14,11 @@ import { Card } from '@/components/Card';
 import { colors, spacing, typography } from '@/constants/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import {
+  openLegalUrl,
+  PRIVACY_POLICY_URL,
+  TERMS_OF_USE_URL,
+} from '@/lib/legal';
+import {
   getOfferings,
   isPurchasesConfigured,
   purchasePackage,
@@ -46,8 +51,15 @@ export function PaywallSheet({ onClose, reason }: PaywallSheetProps) {
     })();
   }, []);
 
+  const monthlyPrice = monthly?.product.priceString ?? '£6.99';
+  const annualPrice = annual?.product.priceString ?? '£49.00';
+  const selectedPkg = selected === 'monthly' ? monthly : annual;
+  const selectedTitle = selected === 'monthly' ? 'TradeKeep Pro Monthly' : 'TradeKeep Pro Annual';
+  const selectedLength = selected === 'monthly' ? '1 month' : '1 year';
+  const selectedPrice = selected === 'monthly' ? monthlyPrice : annualPrice;
+
   const handlePurchase = async () => {
-    const pkg = selected === 'monthly' ? monthly : annual;
+    const pkg = selectedPkg;
     if (!pkg) {
       Alert.alert(
         'Subscriptions unavailable',
@@ -89,6 +101,14 @@ export function PaywallSheet({ onClose, reason }: PaywallSheetProps) {
     }
   };
 
+  const openLink = async (url: string) => {
+    try {
+      await openLegalUrl(url);
+    } catch (error) {
+      Alert.alert('Could not open link', error instanceof Error ? error.message : 'Unknown error');
+    }
+  };
+
   if (loading) {
     return (
       <View style={styles.center}>
@@ -109,18 +129,24 @@ export function PaywallSheet({ onClose, reason }: PaywallSheetProps) {
           style={[styles.plan, selected === 'monthly' && styles.planSelected]}
           onPress={() => setSelected('monthly')}
         >
-          <Text style={styles.planTitle}>Monthly</Text>
-          <Text style={styles.planPrice}>£6.99 / month</Text>
+          <Text style={styles.planTitle}>TradeKeep Pro Monthly</Text>
+          <Text style={styles.planMeta}>Length: 1 month</Text>
+          <Text style={styles.planPrice}>{monthlyPrice} / month</Text>
         </Pressable>
         <Pressable
           style={[styles.plan, selected === 'annual' && styles.planSelected]}
           onPress={() => setSelected('annual')}
         >
-          <Text style={styles.planTitle}>Annual</Text>
-          <Text style={styles.planPrice}>£49 / year</Text>
+          <Text style={styles.planTitle}>TradeKeep Pro Annual</Text>
+          <Text style={styles.planMeta}>Length: 1 year</Text>
+          <Text style={styles.planPrice}>{annualPrice} / year</Text>
           <Text style={styles.planHint}>Best value</Text>
         </Pressable>
       </Card>
+
+      <Text style={styles.selectedSummary}>
+        {selectedTitle} · {selectedLength} · {selectedPrice}
+      </Text>
 
       <Pressable style={styles.cta} onPress={handlePurchase} disabled={working}>
         <Text style={styles.ctaText}>{working ? 'Working…' : 'Subscribe'}</Text>
@@ -129,6 +155,22 @@ export function PaywallSheet({ onClose, reason }: PaywallSheetProps) {
       <Pressable onPress={handleRestore} disabled={working}>
         <Text style={styles.restore}>Restore purchases</Text>
       </Pressable>
+
+      <Text style={styles.legal}>
+        Payment is charged to your Apple ID at confirmation of purchase. The subscription
+        automatically renews unless cancelled at least 24 hours before the end of the current
+        period. Manage or cancel anytime in Settings → Apple ID → Subscriptions.
+      </Text>
+
+      <View style={styles.links}>
+        <Pressable onPress={() => void openLink(PRIVACY_POLICY_URL)}>
+          <Text style={styles.link}>Privacy Policy</Text>
+        </Pressable>
+        <Text style={styles.linkSep}>·</Text>
+        <Pressable onPress={() => void openLink(TERMS_OF_USE_URL)}>
+          <Text style={styles.link}>Terms of Use (EULA)</Text>
+        </Pressable>
+      </View>
 
       {!isPurchasesConfigured ? (
         <Text style={styles.devNote}>
@@ -142,6 +184,7 @@ export function PaywallSheet({ onClose, reason }: PaywallSheetProps) {
 const styles = StyleSheet.create({
   container: {
     padding: spacing.lg,
+    paddingBottom: spacing.xl,
   },
   center: {
     flex: 1,
@@ -175,6 +218,11 @@ const styles = StyleSheet.create({
     ...typography.heading,
     color: colors.textPrimary,
   },
+  planMeta: {
+    ...typography.caption,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
+  },
   planPrice: {
     ...typography.body,
     color: colors.textSecondary,
@@ -185,6 +233,12 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     marginTop: spacing.xs,
     fontWeight: '600',
+  },
+  selectedSummary: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginTop: spacing.md,
   },
   cta: {
     backgroundColor: colors.ctaBackground,
@@ -203,6 +257,30 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: 'center',
     marginTop: spacing.md,
+  },
+  legal: {
+    ...typography.caption,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginTop: spacing.lg,
+    lineHeight: 18,
+  },
+  links: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: spacing.md,
+    gap: spacing.sm,
+  },
+  link: {
+    ...typography.caption,
+    color: colors.textPrimary,
+    textDecorationLine: 'underline',
+    fontWeight: '600',
+  },
+  linkSep: {
+    ...typography.caption,
+    color: colors.textMuted,
   },
   devNote: {
     ...typography.caption,

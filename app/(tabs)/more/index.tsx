@@ -13,6 +13,7 @@ import {
 } from '@/lib/businessLogo';
 import { updateProfile } from '@/lib/customers';
 import { openAppStoreReviewPage } from '@/lib/appReview';
+import { openLegalUrl, PRIVACY_POLICY_URL, TERMS_OF_USE_URL } from '@/lib/legal';
 import { restorePurchases } from '@/lib/purchases';
 import { createTag, deleteTag, ensureDefaultTags, fetchTags } from '@/lib/tags';
 import { WORK_LOCATIONS } from '@/lib/terminology';
@@ -279,6 +280,28 @@ export default function MoreScreen() {
         <Text style={[styles.rowText, styles.destructive]}>
           {deletingAccount ? 'Deleting account…' : 'Delete account'}
         </Text>
+      </Pressable>
+
+      <Text style={styles.sectionTitle}>Legal</Text>
+      <Pressable
+        style={styles.row}
+        onPress={() => {
+          openLegalUrl(PRIVACY_POLICY_URL).catch((error) => {
+            Alert.alert('Could not open link', error instanceof Error ? error.message : 'Unknown error');
+          });
+        }}
+      >
+        <Text style={styles.rowText}>Privacy Policy</Text>
+      </Pressable>
+      <Pressable
+        style={styles.row}
+        onPress={() => {
+          openLegalUrl(TERMS_OF_USE_URL).catch((error) => {
+            Alert.alert('Could not open link', error instanceof Error ? error.message : 'Unknown error');
+          });
+        }}
+      >
+        <Text style={styles.rowText}>Terms of Use (EULA)</Text>
       </Pressable>
 
       <Text style={styles.footer}>TradeKeep v2.2</Text>
