@@ -7,8 +7,7 @@ import { colors } from '@/constants/theme';
 export default function Index() {
   const { session, loading, profile } = useAuth();
 
-  // Wait for session restore and first profile load so Apple reviewers
-  // never flash sign-in after a successful authentication.
+  // Never flash sign-in while auth or profile is still settling.
   if (loading || (session && !profile)) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' }}>
@@ -17,8 +16,8 @@ export default function Index() {
     );
   }
 
-  if (session) {
-    if (profile && !profile.onboarding_completed) {
+  if (session && profile) {
+    if (!profile.onboarding_completed) {
       return <Redirect href={'/onboarding' as never} />;
     }
     return <Redirect href="/(tabs)/home" />;

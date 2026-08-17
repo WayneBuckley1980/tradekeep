@@ -13,30 +13,34 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { router } from 'expo-router';
 
 import { useAuth, isSupabaseConfigured } from '@/contexts/AuthContext';
+import { formatAuthError } from '@/lib/auth-callback';
 import { colors, inputStyle, spacing, typography } from '@/constants/theme';
 
 export default function SignInScreen() {
-  const { session, signInWithApple, signInWithEmail } = useAuth();
+  const { session, profile, signInWithApple, signInWithEmail } = useAuth();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (session) {
-      router.replace('/');
+    // Only leave sign-in once BOTH session and profile are in React state.
+    // Going straight to Home avoids the index gate briefly seeing a null session.
+    if (session && profile) {
+      router.replace('/(tabs)/home');
     }
-  }, [session]);
+  }, [session, profile]);
 
   const handleApple = async () => {
     if (loading) return;
     setLoading(true);
     try {
       await signInWithApple();
-      // Route through the root gate so session/profile loading is respected.
-      router.replace('/');
+      // Navigation happens in the effect above after session+profile commit.
     } catch (error) {
-      if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
-      Alert.alert('Sign in failed', error instanceof Error ? error.message : 'Unknown error');
-    } finally {
+      if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') {
+        setLoading(false);
+        return;
+      }
+      Alert.alert('Sign in failed', formatAuthError(error));
       setLoading(false);
     }
   };
@@ -50,9 +54,12 @@ export default function SignInScreen() {
     setLoading(true);
     try {
       await signInWithEmail(email);
-      Alert.alert('Check your email', 'We sent you a magic link to sign in.');
+      Alert.alert(
+        'Check your email',
+        'Open the magic link on this device. It should return you to TradeKeep and sign you in automatically.',
+      );
     } catch (error) {
-      Alert.alert('Sign in failed', error instanceof Error ? error.message : 'Unknown error');
+      Alert.alert('Sign in failed', formatAuthError(error));
     } finally {
       setLoading(false);
     }

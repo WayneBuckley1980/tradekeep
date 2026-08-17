@@ -67,7 +67,12 @@ export function VoiceNotesSection({ userId, customerId, jobId }: VoiceNotesSecti
     (async () => {
       const status = await AudioModule.requestRecordingPermissionsAsync();
       if (!status.granted) return;
-      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+      await setAudioModeAsync({
+        playsInSilentMode: true,
+        allowsRecording: true,
+        shouldPlayInBackground: false,
+        shouldRouteThroughEarpiece: false,
+      });
     })().catch(console.error);
     load().catch(console.error);
   }, [userId, jobId]);

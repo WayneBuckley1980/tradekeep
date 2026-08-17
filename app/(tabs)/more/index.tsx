@@ -13,13 +13,14 @@ import {
 } from '@/lib/businessLogo';
 import { updateProfile } from '@/lib/customers';
 import { openAppStoreReviewPage } from '@/lib/appReview';
+import { openLegalUrl, PRIVACY_POLICY_URL, TERMS_OF_USE_URL } from '@/lib/legal';
 import { restorePurchases } from '@/lib/purchases';
 import { createTag, deleteTag, ensureDefaultTags, fetchTags } from '@/lib/tags';
 import { WORK_LOCATIONS } from '@/lib/terminology';
 import type { Tag, WorkLocationType } from '@/types/database';
 
 export default function MoreScreen() {
-  const { user, isPro, profile, signOut, refreshProfile } = useAuth();
+  const { user, isPro, profile, signOut, deleteAccount, refreshProfile } = useAuth();
   const [tags, setTags] = useState<Tag[]>([]);
   const [businessName, setBusinessName] = useState('');
   const [businessPhone, setBusinessPhone] = useState('');
@@ -31,6 +32,7 @@ export default function MoreScreen() {
   const [workLocation, setWorkLocation] = useState<WorkLocationType>('visit_customers');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [logoBusy, setLogoBusy] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [newTag, setNewTag] = useState('');
 
   useFocusEffect(
@@ -129,6 +131,53 @@ export default function MoreScreen() {
     ]);
   };
 
+  const performAccountDeletion = async () => {
+    if (deletingAccount) return;
+    setDeletingAccount(true);
+    try {
+      await deleteAccount();
+      Alert.alert('Account deleted', 'Your TradeKeep account and data have been permanently deleted.');
+      router.replace('/(auth)/sign-in');
+    } catch (error) {
+      Alert.alert(
+        'Could not delete account',
+        error instanceof Error ? error.message : 'Unknown error. Please try again.',
+      );
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      'Delete account?',
+      'This permanently deletes your TradeKeep account, clients, jobs, quotes, invoices, and files. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Continue',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert(
+              'Confirm deletion',
+              'Are you sure you want to permanently delete your account and all associated data?',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: deletingAccount ? 'Deleting…' : 'Delete account',
+                  style: 'destructive',
+                  onPress: () => {
+                    void performAccountDeletion();
+                  },
+                },
+              ],
+            );
+          },
+        },
+      ],
+    );
+  };
+
   const addTag = async () => {
     if (!user?.id || !newTag.trim()) return;
     await createTag(user.id, newTag.trim());
@@ -223,6 +272,37 @@ export default function MoreScreen() {
         <Text style={styles.rowText}>Rate TradeKeep on the App Store</Text>
       </Pressable>
       <Pressable style={styles.row} onPress={handleSignOut}><Text style={[styles.rowText, styles.destructive]}>Sign out</Text></Pressable>
+      <Pressable
+        style={styles.row}
+        onPress={handleDeleteAccount}
+        disabled={deletingAccount}
+      >
+        <Text style={[styles.rowText, styles.destructive]}>
+          {deletingAccount ? 'Deleting account…' : 'Delete account'}
+        </Text>
+      </Pressable>
+
+      <Text style={styles.sectionTitle}>Legal</Text>
+      <Pressable
+        style={styles.row}
+        onPress={() => {
+          openLegalUrl(PRIVACY_POLICY_URL).catch((error) => {
+            Alert.alert('Could not open link', error instanceof Error ? error.message : 'Unknown error');
+          });
+        }}
+      >
+        <Text style={styles.rowText}>Privacy Policy</Text>
+      </Pressable>
+      <Pressable
+        style={styles.row}
+        onPress={() => {
+          openLegalUrl(TERMS_OF_USE_URL).catch((error) => {
+            Alert.alert('Could not open link', error instanceof Error ? error.message : 'Unknown error');
+          });
+        }}
+      >
+        <Text style={styles.rowText}>Terms of Use (EULA)</Text>
+      </Pressable>
 
       <Text style={styles.footer}>TradeKeep v2.2</Text>
     </KeyboardSafeScroll>

@@ -8,6 +8,7 @@ These pages live in this folder and are ready for **GitHub Pages**.
 |---------|-----|
 | **Support URL** (App Store Connect) | `https://waynebuckley1980.github.io/tradekeep/` |
 | **Privacy Policy URL** | `https://waynebuckley1980.github.io/tradekeep/privacy.html` |
+| **Terms of Use (Apple Standard EULA)** | `https://www.apple.com/legal/internet-services/itunes/dev/stdeula/` |
 
 Repo: **WayneBuckley1980/tradekeep** on GitHub Pages from the `/docs` folder.
 
@@ -25,3 +26,5 @@ Paste the URLs above into:
 
 - **App Information → Support URL**
 - **App Privacy → Privacy Policy URL** (or App Information, depending on ASC layout)
+- **App Description** (end of listing): include `Terms of Use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/`
+- Or **App Information → License Agreement** if using a custom EULA (TradeKeep uses Apple’s standard EULA)

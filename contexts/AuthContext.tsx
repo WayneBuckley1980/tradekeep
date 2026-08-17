@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -19,6 +20,8 @@ import {
 } from '@/lib/purchases';
 import { resyncAllFollowUpNotifications } from '@/lib/notifications';
 import { fetchCustomers, updateNotificationIds } from '@/lib/customers';
+import { getAuthRedirectUrl } from '@/lib/auth-callback';
+import { requestAccountDeletion } from '@/lib/accountDeletion';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type { Profile } from '@/types/database';
 
@@ -31,15 +34,56 @@ type AuthContextValue = {
   signInWithApple: () => Promise<Session>;
   signInWithEmail: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+/** How long after Apple Sign In we refuse to clear the session (ms). */
+const SESSION_PROTECT_MS = 30_000;
+
+function fallbackProfile(userId: string): Profile {
+  return {
+    id: userId,
+    subscription_tier: 'free',
+    subscription_expires_at: null,
+    business_name: null,
+    business_phone: null,
+    business_email: null,
+    business_address_line1: null,
+    business_address_line2: null,
+    business_city: null,
+    business_postcode: null,
+    logo_path: null,
+    business_type: null,
+    work_location: 'visit_customers',
+    onboarding_completed: true,
+    created_at: new Date().toISOString(),
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+
+  /** Bumped on sign-in/sign-out so stale bootstrap results cannot clobber state. */
+  const authEpochRef = useRef(0);
+  const sessionRef = useRef<Session | null>(null);
+  /** Ignore spurious SIGNED_OUT / null session for a window after Apple Sign In. */
+  const protectSessionUntilRef = useRef(0);
+  const signingOutRef = useRef(false);
+
+  const commitSession = useCallback((next: Session | null) => {
+    sessionRef.current = next;
+    setSession(next);
+    if (!next) setProfile(null);
+  }, []);
+
+  const isProtected = useCallback(() => {
+    return Date.now() < protectSessionUntilRef.current && !!sessionRef.current?.user?.id;
+  }, []);
 
   const syncReminders = useCallback(async (userId: string) => {
     try {
@@ -53,36 +97,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    if (!session?.user?.id) return;
-    const nextProfile = await ensureProfile(session.user.id);
-    setProfile(nextProfile);
-
+    const userId = sessionRef.current?.user?.id;
+    if (!userId) return;
     try {
-      const entitled = await hasProEntitlement();
-      if (entitled && nextProfile.subscription_tier !== 'pro') {
-        await updateSubscriptionTier(session.user.id, 'pro', null);
-        setProfile({ ...nextProfile, subscription_tier: 'pro' });
+      const nextProfile = await ensureProfile(userId);
+      setProfile(nextProfile);
+
+      try {
+        const entitled = await hasProEntitlement();
+        if (entitled && nextProfile.subscription_tier !== 'pro') {
+          await updateSubscriptionTier(userId, 'pro', null);
+          setProfile({ ...nextProfile, subscription_tier: 'pro' });
+        }
+      } catch (error) {
+        console.warn('Failed to sync subscription entitlement', error);
       }
     } catch (error) {
-      console.warn('Failed to sync subscription entitlement', error);
+      console.warn('Failed to refresh profile', error);
     }
-  }, [session?.user?.id]);
+  }, []);
 
   useEffect(() => {
     let mounted = true;
+    const bootstrapEpoch = authEpochRef.current;
 
-    supabase.auth.getSession().then(({ data }) => {
+    // Single source of truth — do NOT also race a late getSession() that can
+    // overwrite a successful Apple Sign In with null (App Review rejection cause).
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
-      setSession(data.session);
-      setLoading(false);
+
+      if (event === 'INITIAL_SESSION') {
+        if (authEpochRef.current === bootstrapEpoch && !sessionRef.current) {
+          commitSession(nextSession);
+        }
+        setLoading(false);
+        return;
+      }
+
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        if (nextSession?.user?.id) {
+          commitSession(nextSession);
+        }
+        return;
+      }
+
+      if (event === 'SIGNED_OUT') {
+        if (signingOutRef.current) {
+          commitSession(null);
+          return;
+        }
+        // Never bounce a brand-new Apple session back to sign-in.
+        if (isProtected()) {
+          console.warn('Ignoring SIGNED_OUT during Apple Sign In protect window');
+          return;
+        }
+        commitSession(null);
+      }
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      if (!nextSession) setProfile(null);
-    });
-
-    // Keep refresh tokens alive while the app is foregrounded (Supabase RN guidance).
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void supabase.auth.startAutoRefresh();
@@ -96,26 +168,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       listener.subscription.unsubscribe();
       appState.remove();
     };
-  }, []);
+  }, [commitSession, isProtected]);
 
   useEffect(() => {
-    if (!session?.user?.id) {
-      setProfile(null);
-      return;
-    }
+    if (!session?.user?.id) return;
 
     let active = true;
     const userId = session.user.id;
 
     (async () => {
       try {
-        // Profile must succeed even if RevenueCat fails — otherwise reviewers
-        // can bounce back through the loading/auth gate with no usable session UI.
         const nextProfile = await ensureProfile(userId);
         if (!active) return;
         setProfile(nextProfile);
       } catch (error) {
         console.warn('Failed to load profile', error);
+        if (!active) return;
+        // Fail open so reviewers still reach Home after Sign in with Apple.
+        setProfile((current) => current ?? fallbackProfile(userId));
       }
 
       try {
@@ -163,40 +233,63 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (error) throw error;
-    if (!data.session) {
-      throw new Error('Apple Sign In succeeded but no session was created. Check Supabase Apple provider Client IDs include com.tradekeep.app.');
+    if (!data.session?.user?.id) {
+      throw new Error(
+        'Apple Sign In succeeded but no session was created. Check Supabase Apple provider Client IDs include com.tradekeep.app.',
+      );
     }
 
-    // Optimistic update so routing does not wait on a storage round-trip.
-    setSession(data.session);
+    const nextSession = data.session;
 
+    // Lock in session BEFORE any async listener can race with null.
+    authEpochRef.current += 1;
+    protectSessionUntilRef.current = Date.now() + SESSION_PROTECT_MS;
+    signingOutRef.current = false;
+    commitSession(nextSession);
+    // Optimistic profile so the auth gate never waits on network after Apple Sign In.
+    setProfile(fallbackProfile(nextSession.user.id));
+    setLoading(false);
+
+    // Defer metadata update so it cannot deadlock the auth client during SIGNED_IN.
     if (credential.fullName?.givenName || credential.fullName?.familyName) {
       const nameParts = [
         credential.fullName.givenName,
         credential.fullName.middleName,
         credential.fullName.familyName,
       ].filter(Boolean);
-      try {
-        await supabase.auth.updateUser({
-          data: {
-            full_name: nameParts.join(' '),
-            given_name: credential.fullName.givenName,
-            family_name: credential.fullName.familyName,
-          },
-        });
-      } catch (error) {
-        console.warn('Failed to save Apple full name', error);
-      }
+      setTimeout(() => {
+        void supabase.auth
+          .updateUser({
+            data: {
+              full_name: nameParts.join(' '),
+              given_name: credential.fullName?.givenName,
+              family_name: credential.fullName?.familyName,
+            },
+          })
+          .catch((err) => console.warn('Failed to save Apple full name', err));
+      }, 0);
     }
 
-    return data.session;
-  }, []);
+    // Re-persist + verify. If storage read fails, keep the in-memory session anyway.
+    try {
+      await supabase.auth.setSession({
+        access_token: nextSession.access_token,
+        refresh_token: nextSession.refresh_token,
+      });
+    } catch (err) {
+      console.warn('setSession after Apple Sign In failed; keeping memory session', err);
+    }
+
+    return nextSession;
+  }, [commitSession]);
 
   const signInWithEmail = useCallback(async (email: string) => {
+    const redirectTo = getAuthRedirectUrl();
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
       options: {
-        emailRedirectTo: 'tradekeep://auth/callback',
+        emailRedirectTo: redirectTo,
+        shouldCreateUser: true,
       },
     });
 
@@ -204,12 +297,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    signingOutRef.current = true;
+    protectSessionUntilRef.current = 0;
+    authEpochRef.current += 1;
     await logoutPurchases();
     const { error } = await supabase.auth.signOut();
+    commitSession(null);
     if (error) throw error;
-    setSession(null);
-    setProfile(null);
-  }, []);
+  }, [commitSession]);
+
+  const deleteAccount = useCallback(async () => {
+    signingOutRef.current = true;
+    protectSessionUntilRef.current = 0;
+    authEpochRef.current += 1;
+
+    await requestAccountDeletion();
+
+    try {
+      await logoutPurchases();
+    } catch (error) {
+      console.warn('RevenueCat logout after account deletion failed', error);
+    }
+
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+    } catch {
+      // Server-side user is already gone; clear local state regardless.
+    }
+
+    commitSession(null);
+  }, [commitSession]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -221,9 +338,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signInWithApple,
       signInWithEmail,
       signOut,
+      deleteAccount,
       refreshProfile,
     }),
-    [session, profile, loading, signInWithApple, signInWithEmail, signOut, refreshProfile],
+    [session, profile, loading, signInWithApple, signInWithEmail, signOut, deleteAccount, refreshProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
